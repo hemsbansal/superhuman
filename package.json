@@ -1,1 +1,1 @@
-{"name":"superhuman","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node build.mjs && node tests/powers.test.mjs && node tests/browser.test.mjs"},"devDependencies":{"@mediapipe/tasks-vision":"^1.5.0","esbuild":"^0.28.2"}}
+{"name":"superhuman","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node build.mjs && node tests/powers.test.mjs && node tests/games.test.mjs && node tests/browser.test.mjs"},"devDependencies":{"@mediapipe/tasks-vision":"^1.5.0","esbuild":"^0.28.2"}}
