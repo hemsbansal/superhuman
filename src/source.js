@@ -1,8 +1,6 @@
 // Your webcam, with you cut out of it, plus your hands and arms.
-import { HandLandmarker, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
+import { HandLandmarker, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision'; import { Pack } from './pack.js';
 export const cv = (w, h, o) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', o)]; };
-async function unpack(id) { const el = document.getElementById(id), bin = await (await fetch('data:application/octet-stream;base64,' + el.textContent.trim())).blob(); return new Response(bin.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
-const IDS = ['pk-js', 'pk-wasm', 'pk-hand', 'pk-body', 'pk-pose'];
 export class Frames {
   constructor() { this.id = 0; this.version = 0; this.shape(16 / 9); }
   shape(a, big = 1280) { this.id = 0; this.aspect = a; const W = a > 1 ? big : Math.round(big * a), H = Math.round(W / a); [this.color, this.cx] = cv(W, H); this.mw = a > 1 ? 240 : Math.round(240 * a); this.mh = Math.round(this.mw / a); [this.hand, this.hx] = cv(this.mw, this.mh); const n = this.mw * this.mh; this.mask = new Uint8Array(n * 4); this.ema = new Float32Array(n); this.known = new Uint8Array(n); this.version++; }
@@ -15,9 +13,12 @@ export class Frames {
 export class Camera {
   constructor(frames) { this.f = frames; this.t = -1; this.slots = []; this.next = 1; this.n = 0; this.cost = 0; this.body = null; this.bodyAt = 0; }
   load() { return this.loading = this.loading || (async () => {
-    const [js, wasm, hand, body, pose] = await Promise.all(IDS.map(unpack)), url = (b, type) => URL.createObjectURL(new Blob([b], { type })), files = { wasmLoaderPath: url(js, 'text/javascript'), wasmBinaryPath: url(wasm, 'application/wasm') };
+    const [js, wasm, body] = await Promise.all(Pack.NEED.map(k => Pack.get(k))), url = (b, type) => URL.createObjectURL(new Blob([b], { type })), files = { wasmLoaderPath: url(js, 'text/javascript'), wasmBinaryPath: url(wasm, 'application/wasm') };
     const cpu = new URLSearchParams(location.search).has('cpu'), make = async (C, model, o) => { const go = delegate => C.createFromOptions(files, { baseOptions: { modelAssetBuffer: new Uint8Array(model.slice(0)), delegate }, runningMode: 'VIDEO', ...o }); if (cpu) return go('CPU'); try { return await go('GPU'); } catch (e) { return go('CPU'); } };
-    this.seg = await make(ImageSegmenter, body, { outputConfidenceMasks: true, outputCategoryMask: false }); this.pose = await make(PoseLandmarker, pose, { numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 }); this.hand = await make(HandLandmarker, hand, { numHands: 2, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.45 }); for (const id of IDS) document.getElementById(id).remove();
+    this.seg = await make(ImageSegmenter, body, { outputConfidenceMasks: true, outputCategoryMask: false });
+    // moves follow as soon as they arrive, while you are already on screen
+    this.moves = async () => { if (!this.hand) this.hand = await make(HandLandmarker, await Pack.get('hand'), { numHands: 2, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.45 }); if (!this.pose) this.pose = await make(PoseLandmarker, await Pack.get('pose'), { numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 }); };
+    if (!Pack.online) await this.moves();
   })().catch(e => { this.loading = null; throw e; }); }
   async open(video) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error('no camera'), { name: 'InsecureError' });
@@ -25,11 +26,11 @@ export class Camera {
   }
   close() { if (this.stream) this.stream.getTracks().forEach(t => t.stop()); this.stream = this.v = this.body = null; this.slots = []; this.sized = false; }
   read(toWorld) { // null when the camera has no new frame yet
-    const v = this.v; if (!v || !this.seg || !this.hand || v.readyState < 2 || v.currentTime === this.t) return null; this.t = v.currentTime; const a = v.videoWidth / v.videoHeight, f = this.f, now = performance.now(); if (Math.abs(a - f.aspect) > 0.01 || !this.sized) { this.sized = true; f.shape(a, Math.min(1280, Math.max(v.videoWidth, v.videoHeight))); return null; } this.n++;
+    const v = this.v; if (!v || !this.seg || v.readyState < 2 || v.currentTime === this.t) return null; this.t = v.currentTime; const a = v.videoWidth / v.videoHeight, f = this.f, now = performance.now(); if (Math.abs(a - f.aspect) > 0.01 || !this.sized) { this.sized = true; f.shape(a, Math.min(1280, Math.max(v.videoWidth, v.videoHeight))); return null; } this.n++;
     { const x = f.cx, w = f.color.width, h = f.color.height; x.save(); x.translate(w, 0); x.scale(-1, 1); x.drawImage(v, 0, 0, w, h); x.restore(); }
     this.seg.segmentForVideo(f.color, now, r => { const m = r.confidenceMasks[r.confidenceMasks.length - 1], d = m.getAsFloat32Array(), W = m.width, H = m.height, sx = W / f.mw, sy = H / f.mh; f.cutout((x, y) => { const X = Math.min(W - 1.001, Math.max(0, (x + 0.5) * sx - 0.5)), Y = Math.min(H - 1.001, Math.max(0, (y + 0.5) * sy - 0.5)), i = X | 0, j = Y | 0, p = X - i, q = Y - j, k = j * W + i; return (d[k] * (1 - p) + d[k + 1] * p) * (1 - q) + (d[k + W] * (1 - p) + d[k + W + 1] * p) * q; }); });
-    const raw = this.hand.detectForVideo(f.color, now).landmarks; this.gloves(raw); this.track(raw.map(l => l.map(toWorld)), now);
-    if (this.n % 2 === 1) { const l = this.pose.detectForVideo(f.color, now).landmarks[0]; if (l && l[11].visibility > 0.4 && l[12].visibility > 0.4) { const p = i => toWorld(l[i]), n = p(0), e = p(7), g = p(8), t = { ls: p(11), rs: p(12), lw: p(15), rw: p(16), head: { x: n.x, y: n.y, r: Math.max(0.05, Math.abs(e.x - g.x) * 0.72, Math.hypot(p(11).x - p(12).x, p(11).y - p(12).y) * 0.3) } }; const o = this.body; if (o) for (const k in t) for (const c in t[k]) if (o[k][c] !== undefined) t[k][c] = o[k][c] + (t[k][c] - o[k][c]) * 0.6; this.body = t; this.bodyAt = now; } else if (now - this.bodyAt > 500) this.body = null; }
+    const raw = this.hand ? this.hand.detectForVideo(f.color, now).landmarks : []; this.gloves(raw); this.track(raw.map(l => l.map(toWorld)), now);
+    if (this.pose && this.n % 2 === 1) { const l = this.pose.detectForVideo(f.color, now).landmarks[0]; if (l && l[11].visibility > 0.4 && l[12].visibility > 0.4) { const p = i => toWorld(l[i]), n = p(0), e = p(7), g = p(8), t = { ls: p(11), rs: p(12), lw: p(15), rw: p(16), head: { x: n.x, y: n.y, r: Math.max(0.05, Math.abs(e.x - g.x) * 0.72, Math.hypot(p(11).x - p(12).x, p(11).y - p(12).y) * 0.3) } }; const o = this.body; if (o) for (const k in t) for (const c in t[k]) if (o[k][c] !== undefined) t[k][c] = o[k][c] + (t[k][c] - o[k][c]) * 0.6; this.body = t; this.bodyAt = now; } else if (now - this.bodyAt > 500) this.body = null; }
     f.id++; this.cost += (performance.now() - now - this.cost) * 0.1; return this.slots.filter(s => s.seen === now);
   }
   gloves(list) { // fingers the body outline misses

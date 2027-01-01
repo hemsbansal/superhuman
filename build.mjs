@@ -1,6 +1,8 @@
-// Bundles the app, the tracking models and their engine into one offline HTML file.
-import { build } from 'esbuild'; import fs from 'fs'; import zlib from 'zlib';
-const r = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'inline' });
-const wasm = 'node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal', gz = f => zlib.gzipSync(fs.readFileSync(f), { level: 9 }).toString('base64');
-const parts = { JS: gz(wasm + '.js'), WASM: gz(wasm + '.wasm'), HAND: gz('vendor/hand_landmarker.task'), BODY: gz('vendor/selfie.tflite'), POSE: gz('vendor/pose.task'), APP: r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script') };
-const html = fs.readFileSync('src/page.html', 'utf8').replace(/<!--(JS|WASM|HAND|BODY|POSE|APP)-->/g, (_, k) => parts[k]); fs.writeFileSync('index.html', html); console.log('built index.html', (html.length / 1048576).toFixed(1) + ' MB');
+// index.html: small, for the web; fetches the tracking files from pack/ in the background. offline.html: everything in one file.
+import { build } from 'esbuild'; import { createHash } from 'crypto'; import fs from 'fs'; import zlib from 'zlib';
+const r = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'inline' }), app = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+const wasm = 'node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal', files = { js: wasm + '.js', wasm: wasm + '.wasm', hand: 'vendor/hand_landmarker.task', body: 'vendor/selfie.tflite', pose: 'vendor/pose.task' };
+fs.mkdirSync('pack', { recursive: true }); const old = new Set(fs.readdirSync('pack')), list = {}; let inside = '';
+for (const [k, f] of Object.entries(files)) { const z = zlib.gzipSync(fs.readFileSync(f), { level: 9 }), name = `${k}-${createHash('sha256').update(z).digest('hex').slice(0, 10)}.bin`; if (!old.delete(name)) fs.writeFileSync('pack/' + name, z); list[k] = { url: 'pack/' + name, size: z.length }; inside += `<script type="text/plain" id="pk-${k}">${z.toString('base64')}</script>`; } for (const f of old) fs.unlinkSync('pack/' + f);
+const page = fs.readFileSync('src/page.html', 'utf8'), put = (out, pack) => { const h = page.replace(/<!--(PACK|APP)-->/g, (_, k) => k === 'APP' ? app : pack); fs.writeFileSync(out, h); console.log('built', out, (h.length / 1024).toFixed(0) + ' KB'); };
+put('index.html', `<script type="application/json" id="pk-list">${JSON.stringify(list)}</script>`); put('offline.html', inside);

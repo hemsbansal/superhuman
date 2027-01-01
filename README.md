@@ -1,8 +1,8 @@
 # Superhuman
 
-Superpowers for your webcam. Vanish, freeze time, clone yourself, make lightning and fly over a city at dusk. One offline HTML file; video never leaves the device.
+Superpowers for your webcam. Vanish, freeze time, clone yourself, make lightning and fly over a city at dusk. Video never leaves the device.
 
-Open `index.html` in desktop Chrome or Edge with a webcam. Phones need the page served over https. No camera? Press **Try it without a camera** and a drawn hero does it all.
+**Online:** serve this folder (GitHub Pages works). The page is 0.1 MB and opens at once; the tracking (15 MB) downloads in the background and is kept for next time. **On your computer:** open `offline.html`, one file that needs no internet. Use desktop Chrome or Edge with a webcam. Phones need the page served over https. No camera? Press **Try it without a camera** and a drawn hero does it all.
 
 | Power | Move | Key |
 |---|---|---|
@@ -17,6 +17,6 @@ Keep the camera still. Step out of the picture for a second at the start, so it 
 
 ## Develop
 
-`npm install`, then `npm run build` or `npm test`. The browser tests need Playwright, ffmpeg and MediaPipe's sample photos in `tests/media/` (not included). `node tests/shots.mjs` photographs every power.
+`npm install`, then `npm run build` (writes `index.html`, `pack/` and `offline.html`) or `npm test`. The browser tests need Playwright, ffmpeg and MediaPipe's sample photos in `tests/media/` (not included). `node tests/shots.mjs` photographs every power.
 
 Built with WebGL2 and MediaPipe (selfie segmenter, hand and pose landmarkers).
