@@ -30,7 +30,7 @@ export class Powers {
   active(n) { return n === 'vanish' ? this.vanished : n === 'freeze' ? this.stopped : n === 'clone' ? this.clones.some(c => !c.dying) : n === 'lightning' ? this.zap.on : this.fly.on; }
   track(list) {
     const seen = new Set(); for (const o of list) { seen.add(o.id); let h = this.hands.get(o.id); if (!h) this.hands.set(o.id, h = { path: [], v: 0 }); const r = readHand(o.lm); if (h.seen !== undefined && this.t > h.seen) h.v = ease(h.v, hy(r.x - h.x, r.y - h.y) / (this.t - h.seen), 0.4); Object.assign(h, r, { id: o.id, seen: this.t }); const hx = this.body && this.body.head ? this.body.head.x : null; h.path.push({ x: r.x, y: r.y, b: hx, t: this.t }); h.path = h.path.filter(p => p.t > this.t - 0.5);
-      // a fast sideways sweep, seen in at least 4 pictures: on a slow machine the head is a picture late, and walking would look like a swipe
+      // a fast sideways sweep, seen in at least 4 pictures: the head is only measured in every other one, so on a slow machine walking would look like a swipe
       if (this.quiet <= 0 && !this.zap.on && !this.fly.on && list.length < 3 && this.can('vanish')) { let hit = 0; for (const p of h.path.slice(0, -3)) { const dx = r.x - p.x, dy = r.y - p.y; if (Math.abs(dx) > 0.85 && Math.abs(dy) < Math.abs(dx) * 0.5 && (hx === null || p.b === null || (Math.abs(dx - (hx - p.b)) > 0.75 && Math.abs(hx - p.b) < 0.3))) hit = Math.sign(dx); } if (hit) { h.path = []; this.quiet = 1.1; this.vanish(hit); } } }
   }
   update(dt, list = [], body = null, fresh = true) {
